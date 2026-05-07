@@ -1,0 +1,11 @@
+node_modules
+dist
+.env
+.DS_Store
+*.log
+output.txt
+test-site*.js
+test-puppeteer*.js
+test-jina*.js
+check_hidden.cjs
+replace_export.cjs
