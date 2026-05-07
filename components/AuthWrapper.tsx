@@ -76,6 +76,8 @@ export const AuthWrapper: React.FC<AuthWrapperProps> = ({ children }) => {
   }
 
   if (!user) {
+    const isUnauthorizedDomain = error?.includes('auth/unauthorized-domain');
+
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4" dir="ltr">
         <div className="bg-white p-8 rounded-2xl shadow-xl max-w-md w-full border border-slate-100 text-center">
@@ -89,10 +91,23 @@ export const AuthWrapper: React.FC<AuthWrapperProps> = ({ children }) => {
             <div className="bg-red-50 text-red-600 p-4 rounded-lg text-sm mb-6 border border-red-100 text-left">
               <p className="font-bold mb-1">Authentication Error</p>
               <p className="break-words">{
-                error.includes('client is offline') 
+                isUnauthorizedDomain
+                  ? `This Firebase project does not allow the current domain (${window.location.hostname}) for Google sign-in.`
+                : error.includes('client is offline') 
                   ? "Unable to connect to the database. This is usually caused by an ad-blocker, a strict network firewall, or browser privacy settings blocking the connection."
                   : error
               }</p>
+              {isUnauthorizedDomain && (
+                <div className="mt-3 pt-3 border-t border-red-200">
+                  <p className="font-semibold text-xs mb-1">How to fix this:</p>
+                  <ol className="list-decimal pl-4 text-xs space-y-1">
+                    <li>Open Firebase Console for project <strong>gen-lang-client-0577082380</strong>.</li>
+                    <li>Go to <strong>Authentication</strong> then <strong>Settings</strong>.</li>
+                    <li>Under <strong>Authorized domains</strong>, add <strong>ahmdmousa5.github.io</strong>.</li>
+                    <li>Wait one minute, refresh this page, and sign in again.</li>
+                  </ol>
+                </div>
+              )}
               {(error.includes('network-request-failed') || error.includes('client is offline') || error.includes('popup-closed-by-user')) && (
                 <div className="mt-3 pt-3 border-t border-red-200">
                   <p className="font-semibold text-xs mb-1">How to fix this:</p>
