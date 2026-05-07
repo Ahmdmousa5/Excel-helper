@@ -7,6 +7,13 @@ import { CredentialScope, credentialStore } from "./credentialStorage";
 const GEMINI_KEY_STORAGE = 'gemini_api_key';
 const GROQ_KEY_STORAGE = 'groq_api_key';
 
+const parseApiKeys = (keysString: string): string[] => {
+    return keysString
+        .split(/[\n,;]+/)
+        .map(k => k.trim())
+        .filter(Boolean);
+};
+
 export const getStoredApiKeys = () => {
   return {
     gemini: credentialStore.get(GEMINI_KEY_STORAGE),
@@ -21,8 +28,7 @@ export const setStoredApiKeys = (gemini: string, groq: string, scope: Credential
 
 export const getStoredApiKey = () => {
     const keys = getStoredApiKeys();
-    // primitive rotation if multiple lines?
-    const geminiKeys = keys.gemini.split('\n').map(k => k.trim()).filter(k => k);
+    const geminiKeys = parseApiKeys(keys.gemini);
     if (geminiKeys.length > 0) return geminiKeys[0];
     return '';
 }
@@ -35,23 +41,27 @@ const getAiClient = () => {
 };
 
 export const verifyGeminiKey = async (keysString: string): Promise<'valid' | 'invalid' | 'quota'> => {
-    const keys = keysString.split('\n').map(k => k.trim()).filter(k => k);
+    const keys = parseApiKeys(keysString);
     if (keys.length === 0) return 'invalid';
     
-    const keyToTest = keys[0];
+    let sawQuota = false;
 
-    try {
-        const ai = new GoogleGenAI({ apiKey: keyToTest });
-        const model = 'gemini-3-flash-preview'; // Lightweight model for check
-        await ai.models.generateContent({
-            model,
-            contents: { parts: [{ text: "test" }] }
-        });
-        return 'valid';
-    } catch (e: any) {
-        if (e.message?.includes('429') || e.message?.includes('quota')) return 'quota';
-        return 'invalid';
+    for (const keyToTest of keys) {
+        try {
+            const ai = new GoogleGenAI({ apiKey: keyToTest });
+            const model = 'gemini-3-flash-preview'; // Lightweight model for check
+            await ai.models.generateContent({
+                model,
+                contents: { parts: [{ text: "test" }] }
+            });
+            return 'valid';
+        } catch (e: any) {
+            const msg = extractErrorText(e).toLowerCase();
+            if (msg.includes('429') || msg.includes('quota')) sawQuota = true;
+        }
     }
+
+    return sawQuota ? 'quota' : 'invalid';
 };
 
 export const verifyGroqKey = async (key: string): Promise<boolean> => {
@@ -127,7 +137,7 @@ const isPermanentKeyIssue = (error: any) => {
 
 export const rotateKey = () => {
     // Rotation logic to cycle through multiple API keys to avoid limits
-    const allKeys = credentialStore.get(GEMINI_KEY_STORAGE).split('\n').filter(k => k.trim());
+    const allKeys = parseApiKeys(credentialStore.get(GEMINI_KEY_STORAGE));
     if (allKeys.length <= 1) return false;
     
     // Move first to last
@@ -138,12 +148,12 @@ export const rotateKey = () => {
 };
 
 export const getMaxRetries = () => {
-    const allKeys = credentialStore.get(GEMINI_KEY_STORAGE).split('\n').filter(k => k.trim());
+    const allKeys = parseApiKeys(credentialStore.get(GEMINI_KEY_STORAGE));
     return Math.max(4, allKeys.length + 1); // Ensure we can loop through at least all keys once
 };
 
 export const parseWaitTime = (error: any) => {
-    const msg = error.message?.toLowerCase() || '';
+    const msg = extractErrorText(error).toLowerCase();
     if (msg.includes('429') || msg.includes('quota') || msg.includes('rate limit')) {
         return 60;
     }
@@ -194,7 +204,9 @@ export const translateBatch = async (
             const isKeyProblem = isKeyIssue(error);
             attempts++;
 
-            if (attempts >= maxRetries) throw error;
+            if (attempts >= maxRetries) {
+                throw new Error(isKeyProblem ? formatAiError(error) : extractErrorText(error));
+            }
 
             if (isKeyProblem) {
                 const rotated = rotateKey();
@@ -245,7 +257,9 @@ export const extractStructuredData = async (text: string, prompt: string): Promi
             const isKeyProblem = isKeyIssue(error);
             attempts++;
 
-            if (attempts >= maxRetries) throw error;
+            if (attempts >= maxRetries) {
+                throw new Error(isKeyProblem ? formatAiError(error) : extractErrorText(error));
+            }
 
             if (isKeyProblem) {
                 const rotated = rotateKey();
@@ -433,7 +447,9 @@ export const extractFromMedia = async (
       const isKeyProblem = isKeyIssue(error);
       attempts++;
 
-      if (attempts >= maxRetries) throw error;
+      if (attempts >= maxRetries) {
+        throw new Error(isKeyProblem ? formatAiError(error) : extractErrorText(error));
+      }
 
       if (isKeyProblem) {
         const rotated = rotateKey();
