@@ -59,16 +59,70 @@ export const verifyGroqKey = async (key: string): Promise<boolean> => {
     return key.length > 10;
 };
 
+const tryParseJson = (value: string): any | null => {
+    try {
+        return JSON.parse(value);
+    } catch {
+        return null;
+    }
+};
+
+const extractErrorText = (error: any): string => {
+    if (!error) return '';
+    if (typeof error === 'string') {
+        const parsed = tryParseJson(error);
+        return parsed ? extractErrorText(parsed) : error;
+    }
+
+    const nestedMessage = error.error?.message || error.message;
+    if (typeof nestedMessage === 'string') {
+        const parsed = tryParseJson(nestedMessage);
+        return parsed ? extractErrorText(parsed) : nestedMessage;
+    }
+
+    return String(error);
+};
+
+export const formatAiError = (error: any): string => {
+    const msg = extractErrorText(error);
+    const lower = msg.toLowerCase();
+
+    if (lower.includes('api key expired')) {
+        return 'Gemini API key expired. Create a new key in Google AI Studio, replace it in Settings, then retry.';
+    }
+    if (lower.includes('api_key_invalid') || lower.includes('api key not valid') || lower.includes('invalid api key')) {
+        return 'Gemini API key is invalid. Replace it in Settings with a valid Google AI Studio API key.';
+    }
+    if (lower.includes('api key not found')) {
+        return 'API key not found. Open Settings and add a valid Gemini API key before processing.';
+    }
+    if (lower.includes('429') || lower.includes('quota') || lower.includes('rate limit')) {
+        return 'Gemini quota or rate limit reached. Try another key, wait for quota reset, or reduce the batch size.';
+    }
+
+    return msg || 'AI request failed. Check your API key and try again.';
+};
+
 // Error handling helpers
 export const isKeyIssue = (error: any) => {
-    const msg = error.message?.toLowerCase() || '';
+    const msg = extractErrorText(error).toLowerCase();
     return msg.includes('429') || 
            msg.includes('quota') || 
            msg.includes('rate limit') ||
            msg.includes('401') || 
            msg.includes('403') || 
            msg.includes('invalid') || 
+           msg.includes('expired') ||
+           msg.includes('api_key_invalid') ||
            msg.includes('api key');
+};
+
+const isPermanentKeyIssue = (error: any) => {
+    const msg = extractErrorText(error).toLowerCase();
+    return msg.includes('api key expired') ||
+           msg.includes('api_key_invalid') ||
+           msg.includes('api key not valid') ||
+           msg.includes('invalid api key');
 };
 
 export const rotateKey = () => {
@@ -318,7 +372,7 @@ export const extractFromMedia = async (
 
   let attempts = 0;
   const maxRetries = getMaxRetries();
-  while (true) {
+    while (true) {
     try {
       const client = getAiClient();
       
@@ -386,6 +440,9 @@ export const extractFromMedia = async (
         if (rotated) {
           await new Promise(r => setTimeout(r, 1000));
           continue; 
+        }
+        if (isPermanentKeyIssue(error)) {
+          throw new Error(formatAiError(error));
         }
         const waitSeconds = parseWaitTime(error);
         console.warn(`API limit/error reached. Waiting ${waitSeconds} seconds...`);

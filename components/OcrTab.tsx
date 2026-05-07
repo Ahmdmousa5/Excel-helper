@@ -3,6 +3,7 @@ import { FileData, LogEntry, ProcessingStatus } from '../types';
 import { TRANSLATIONS, Language } from '../utils/translations';
 import { readExcelFile, getSheetData, saveWorkbook } from '../services/excelService';
 import { aiService } from '../services/aiServiceFactory';
+import { formatAiError } from '../services/geminiService';
 import ProgressBar from './ProgressBar';
 import { 
   ScanText, UploadCloud, FileText, Zap, TableProperties, Edit3, 
@@ -346,7 +347,7 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en' }) => {
                   });
               }
           } catch (e: any) {
-              addLog(`Error processing text: ${e.message}`, 'error');
+              addLog(`Error processing text: ${formatAiError(e)}`, 'error');
           }
           clearInterval(progressInterval);
           setProgress(100);
@@ -402,7 +403,7 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en' }) => {
                       });
                   }
               } catch (e: any) {
-                  addLog(`Error processing ${file.file.name}: ${e.message}`, 'error');
+                  addLog(`Error processing ${file.file.name}: ${formatAiError(e)}`, 'error');
               }
               setProgress(Math.round(((i + 1) / files.length) * 100));
           }
